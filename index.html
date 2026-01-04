@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cessna 150 RP-C219 Weight & Balance</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; background: #e3f2fd; margin:0; padding:20px; }
+  .card { max-width:700px; margin:auto; background:#fff; padding:20px; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.2); }
+  h1 { text-align:center; margin-bottom:10px; }
+  table { width:100%; border-collapse:collapse; margin-bottom:15px; }
+  th, td { border:1px solid #c0c0c0; padding:8px; text-align:center; }
+  input { width:80px; padding:5px; }
+  button { padding:10px 20px; margin:5px; cursor:pointer; border:none; border-radius:6px; background:#1976d2; color:#fff; }
+  .safe { color:green; font-weight:bold; }
+  .unsafe { color:red; font-weight:bold; }
+  canvas { background:#f0f0f0; border:1px solid #999; display:block; margin:auto; }
+  footer { margin-top:20px; text-align:center; font-size:13px; color:#555; }
+</style>
+</head>
+<body onload="updateLimits()">
+
+<div class="card">
+  <h1>Cessna 150 RP-C219 Weight & Balance</h1>
+
+  <table>
+    <tr><th>Item</th><th>Weight (lb)</th><th>Arm (in)</th></tr>
+    <tr><td>Pilot</td><td><input id="w_pilot" type="number" placeholder="170"></td><td><input id="a_pilot" type="number" placeholder="37.0"></td></tr>
+    <tr><td>Passenger</td><td><input id="w_passenger" type="number" placeholder="170"></td><td><input id="a_passenger" type="number" placeholder="37.0"></td></tr>
+    <tr><td>Fuel</td><td><input id="w_fuel" type="number" placeholder="24"></td><td><input id="a_fuel" type="number" placeholder="48.5"></td></tr>
+    <tr><td>Baggage</td><td><input id="w_bag" type="number" placeholder="50"></td><td><input id="a_bag" type="number" placeholder="75"></td></tr>
+  </table>
+
+  <button onclick="calculate()">Calculate</button>
+  <button onclick="clearAll()">Clear All</button>
+
+  <h3>Results</h3>
+  <p>Total Weight: <span id="totalWeight">0</span> lb</p>
+  <p>Total Moment: <span id="totalMoment">0</span> lb·in</p>
+  <p>Center of Gravity (CG): <span id="cg">0</span> in</p>
+  <p>Status: <span id="status">---</span></p>
+
+  <canvas id="envelope" width="500" height="300"></canvas>
+
+  <footer>Made by Group 1</footer>
+</div>
+
+<script>
+const emptyWeight = 1100; // BEW RP-C219
+const emptyArm = 37.0;
+const emptyMoment = emptyWeight * emptyArm;
+const maxWeight = 1600;
+const cgForward = 31;
+const cgAft = 41;
+
+// Canvas envelope limits
+const env = { minW: 1100, maxW: 1600, minCG: 31, maxCG: 41 };
+
+const elTotalWeight = document.getElementById("totalWeight");
+const elTotalMoment = document.getElementById("totalMoment");
+const elCG = document.getElementById("cg");
+const elStatus = document.getElementById("status");
+
+function clearAll(){
+  document.querySelectorAll("input[type='number']").forEach(i=>i.value="");
+  elTotalWeight.textContent = "0";
+  elTotalMoment.textContent = "0";
+  elCG.textContent = "0";
+  elStatus.textContent = "---";
+  drawEnvelope(emptyWeight, emptyArm, true);
+}
+
+function playBuzzer(frequency,duration){
+  const ctx = new (window.AudioContext||window.webkitAudioContext)();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.type='square'; osc.frequency.value = frequency;
+  osc.start(); gain.gain.setValueAtTime(0.1,ctx.currentTime);
+  osc.stop(ctx.currentTime + duration);
+}
+
+function calculate(){
+  const wPilot = Number(document.getElementById("w_pilot").value)||0;
+  const aPilot = Number(document.getElementById("a_pilot").value)||0;
+  const wPassenger = Number(document.getElementById("w_passenger").value)||0;
+  const aPassenger = Number(document.getElementById("a_passenger").value)||0;
+  const wFuel = Number(document.getElementById("w_fuel").value)||0;
+  const aFuel = Number(document.getElementById("a_fuel").value)||0;
+  const wBag = Number(document.getElementById("w_bag").value)||0;
+  const aBag = Number(document.getElementById("a_bag").value)||0;
+
+  const totalMoment = emptyMoment + (wPilot*aPilot)+(wPassenger*aPassenger)+(wFuel*aFuel)+(wBag*aBag);
+  const totalWeight = emptyWeight + wPilot + wPassenger + wFuel + wBag;
+  const cg = totalMoment/totalWeight;
+
+  elTotalWeight.textContent = totalWeight.toFixed(1);
+  elTotalMoment.textContent = totalMoment.toFixed(1);
+  elCG.textContent = cg.toFixed(2);
+
+  const safe = (totalWeight<=maxWeight && cg>=cgForward && cg<=cgAft);
+  if(safe){
+    elStatus.textContent="SAFE";
+    elStatus.className="safe";
+    playBuzzer(1000,0.3);
+  } else {
+    elStatus.textContent="UNSAFE";
+    elStatus.className="unsafe";
+    playBuzzer(300,0.3);
+  }
+
+  drawEnvelope(totalWeight, cg, safe);
+}
+
+// Draw envelope and current CG dot
+function drawEnvelope(w, cg, safe){
+  const canvas = document.getElementById("envelope");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Draw envelope rectangle
+  const pad = 40;
+  const wScale = (canvas.height-pad*2)/(env.maxW-env.minW);
+  const cgScale = (canvas.width-pad*2)/(env.maxCG-env.minCG);
+
+  const x = pad + (cg-env.minCG)*cgScale;
+  const y = canvas.height-pad - (w-env.minW)*wScale;
+
+  // Envelope area
+  ctx.fillStyle = "#c8e6c9"; // light green
+  const envWidth = (env.maxCG-env.minCG)*cgScale;
+  const envHeight = (env.maxW-env.minW)*wScale;
+  ctx.fillRect(pad, pad, envWidth, envHeight);
+
+  // Axes
+  ctx.strokeStyle="#000";
+  ctx.beginPath();
+  ctx.moveTo(pad, pad); // top-left
+  ctx.lineTo(pad, canvas.height-pad); // Y
+  ctx.lineTo(canvas.width-pad, canvas.height-pad); // X
+  ctx.stroke();
+
+  // Labels
+  ctx.fillStyle="#000";
+  ctx.fillText("CG (in)",canvas.width/2,canvas.height-5);
+  ctx.save();
+  ctx.translate(5,canvas.height/2);
+  ctx.rotate(-Math.PI/2);
+  ctx.fillText("Weight (lb)",0,0);
+  ctx.restore();
+
+  // Plot dot
+  ctx.fillStyle = safe?"green":"red";
+  ctx.beginPath();
+  ctx.arc(x,y,6,0,2*Math.PI);
+  ctx.fill();
+}
+
+</script>
+</body>
+</html>
